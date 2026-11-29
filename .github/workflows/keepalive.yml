@@ -1,0 +1,25 @@
+name: Supabase keep-alive
+
+# Free-tier Supabase projects pause after ~a week of inactivity. A trivial
+# REST call every 3 days counts as activity. Returns [] via RLS — reads nothing.
+
+on:
+  schedule:
+    - cron: '0 3 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase REST API
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$ANON" ]; then
+            echo "VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY secrets not set — skipping"
+            exit 0
+          fi
+          curl -fsS "$SUPABASE_URL/rest/v1/settings?select=id" \
+            -H "apikey: $ANON" -H "Authorization: Bearer $ANON"
+        env:
+          SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          ANON: ${{ secrets.VITE_SUPABASE_ANON_KEY }}

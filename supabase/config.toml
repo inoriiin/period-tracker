@@ -1,0 +1,11 @@
+project_id = "period-tracker"
+
+[functions.send-reminders]
+verify_jwt = false
+
+[auth]
+enabled = true
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false

@@ -1,0 +1,6 @@
+{
+  "imports": {
+    "jsr:@supabase/supabase-js@2": "jsr:@supabase/supabase-js@^2.47.0",
+    "denomailer": "https://deno.land/x/denomailer@1.6.0/mod.ts"
+  }
+}

@@ -1,0 +1,215 @@
+import { useState } from 'react';
+import { useAuth } from '../auth/AuthProvider';
+import { Button, Card, Field, Segmented } from '../components/ui';
+import { useData } from '../data/DataProvider';
+import { useTheme, type ThemePref } from '../hooks/useTheme';
+import type { ReminderToggles } from '../data/types';
+
+const TIMEZONES = [
+  'Asia/Manila',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+  'Europe/London',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Los_Angeles',
+  'UTC',
+];
+
+export default function SettingsPage() {
+  const { data, run } = useData();
+  const { signOut } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const s = data?.settings;
+  const [cycleLen, setCycleLen] = useState<number | null>(null);
+  const [periodLen, setPeriodLen] = useState<number | null>(null);
+  const [runLow, setRunLow] = useState<number | null>(null);
+  const [tz, setTz] = useState<string | null>(null);
+  const [emails, setEmails] = useState<string | null>(null);
+  const [toggles, setToggles] = useState<ReminderToggles | null>(null);
+  const [hideIcons, setHideIcons] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  if (!s) return <p>No settings row found.</p>;
+
+  const t = toggles ?? s.reminder_toggles;
+
+  async function save() {
+    setErr(null);
+    setSaved(false);
+    try {
+      await run((r) =>
+        r.updateSettings({
+          default_cycle_len: cycleLen ?? s!.default_cycle_len,
+          default_period_len: periodLen ?? s!.default_period_len,
+          run_low_days: runLow ?? s!.run_low_days,
+          timezone: tz ?? s!.timezone,
+          recipient_emails: (emails ?? s!.recipient_emails.join('\n'))
+            .split(/[\n,]+/)
+            .map((e) => e.trim())
+            .filter(Boolean),
+          reminder_toggles: t,
+          hide_activity_icons: hideIcons ?? s!.hide_activity_icons,
+        }),
+      );
+      setSaved(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to save');
+    }
+  }
+
+  const num = (v: string, fallback: number) => {
+    const n = Number(v);
+    return Number.isFinite(n) && v !== '' ? n : fallback;
+  };
+
+  return (
+    <div className="settings-page">
+      <h1 className="retro">Settings</h1>
+      <Card title="Appearance">
+        <Segmented<ThemePref>
+          label="Theme (this device only)"
+          options={[
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'system', label: 'System' },
+          ]}
+          value={theme}
+          onChange={(v) => {
+            if (v) setTheme(v);
+          }}
+        />
+      </Card>
+      <Card title="Cycle defaults">
+        <div className="row">
+          <Field label="Default cycle length (days)" htmlFor="s-cycle">
+            <input
+              id="s-cycle"
+              type="number"
+              min={15}
+              max={60}
+              value={cycleLen ?? s.default_cycle_len}
+              onChange={(e) => setCycleLen(num(e.target.value, s.default_cycle_len))}
+            />
+          </Field>
+          <Field label="Default period length (days)" htmlFor="s-period">
+            <input
+              id="s-period"
+              type="number"
+              min={1}
+              max={15}
+              value={periodLen ?? s.default_period_len}
+              onChange={(e) => setPeriodLen(num(e.target.value, s.default_period_len))}
+            />
+          </Field>
+          <Field label="Run-low threshold (days)" htmlFor="s-runlow">
+            <input
+              id="s-runlow"
+              type="number"
+              min={0}
+              value={runLow ?? s.run_low_days}
+              onChange={(e) => setRunLow(num(e.target.value, s.run_low_days))}
+            />
+          </Field>
+        </div>
+      </Card>
+      <Card title="Reminders">
+        <Field label="Timezone" htmlFor="s-tz">
+          <input
+            id="s-tz"
+            list="tz-list"
+            value={tz ?? s.timezone}
+            onChange={(e) => setTz(e.target.value)}
+          />
+          <datalist id="tz-list">
+            {TIMEZONES.map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Reminder recipient emails (one per line)" htmlFor="s-emails">
+          <textarea
+            id="s-emails"
+            rows={2}
+            value={emails ?? s.recipient_emails.join('\n')}
+            onChange={(e) => setEmails(e.target.value)}
+          />
+        </Field>
+        <p className="hint">
+          Reminder emails go here. On Resend free tier only the Resend account email
+          receives mail.
+        </p>
+        {(
+          [
+            ['dose_due', 'Medication dose due'],
+            ['missed_dose', 'Missed dose follow-up'],
+            ['period_soon', 'Period expected soon'],
+            ['period_today', 'Period expected today'],
+            ['fertile_start', 'Fertile window starting'],
+            ['low_stock', 'Med running low'],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="row-check">
+            <input
+              type="checkbox"
+              checked={t[key]}
+              onChange={(e) => setToggles({ ...t, [key]: e.target.checked })}
+            />
+            {label}
+          </label>
+        ))}
+        {t.missed_dose && (
+          <Field label="Missed dose delay (minutes)" htmlFor="s-delay">
+            <input
+              id="s-delay"
+              type="number"
+              min={5}
+              value={t.missed_delay_min}
+              onChange={(e) =>
+                setToggles({ ...t, missed_delay_min: num(e.target.value, t.missed_delay_min) })
+              }
+            />
+          </Field>
+        )}
+        {t.period_soon && (
+          <Field label="Days before period to remind" htmlFor="s-soon">
+            <input
+              id="s-soon"
+              type="number"
+              min={0}
+              max={14}
+              value={t.period_soon_days}
+              onChange={(e) =>
+                setToggles({ ...t, period_soon_days: num(e.target.value, t.period_soon_days) })
+              }
+            />
+          </Field>
+        )}
+      </Card>
+      <Card title="Privacy">
+        <label className="row-check">
+          <input
+            type="checkbox"
+            checked={hideIcons ?? s.hide_activity_icons}
+            onChange={(e) => setHideIcons(e.target.checked)}
+          />
+          Hide activity icons (♥) on the calendar
+        </label>
+      </Card>
+      {err && (
+        <p className="inline-error" role="alert">
+          {err}
+        </p>
+      )}
+      <div className="row">
+        <Button onClick={() => void save()}>Save settings</Button>
+        {saved && <span role="status">Saved ✓</span>}
+        <Button variant="ghost" onClick={() => void signOut()}>
+          Lock / sign out
+        </Button>
+      </div>
+    </div>
+  );
+}
