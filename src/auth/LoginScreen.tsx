@@ -74,7 +74,11 @@ export default function LoginScreen() {
           autoComplete="current-password"
           disabled={locked}
         />
-        <button type="submit" disabled={busy || locked || !passphrase}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={busy || locked || !passphrase}
+        >
           {busy ? 'Unlocking…' : 'Unlock'}
         </button>
         {locked && (

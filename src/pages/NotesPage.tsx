@@ -74,7 +74,7 @@ export default function NotesPage() {
         </div>
       </Card>
       {filtered.length === 0 ? (
-        <Card>
+        <Card className="empty">
           <p>No notes yet. Tap a day on the calendar to write one.</p>
         </Card>
       ) : (

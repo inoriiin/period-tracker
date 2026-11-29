@@ -78,7 +78,7 @@ export default function MedsPage() {
         </p>
       )}
       {active.length === 0 ? (
-        <Card>
+        <Card className="empty">
           <p>No medications yet. Add your first one!</p>
         </Card>
       ) : (
