@@ -11,7 +11,7 @@ import CalendarPage from './pages/CalendarPage';
 import HomePage from './pages/HomePage';
 import MedDetailPage from './pages/MedDetailPage';
 import MedsPage from './pages/MedsPage';
-import NotesPage from './pages/NotesPage';
+import InsightsPage from './pages/InsightsPage';
 import SettingsPage from './pages/SettingsPage';
 
 function DataGate() {
@@ -25,7 +25,7 @@ function DataGate() {
         <Route path="/calendar" element={<CalendarPage />} />
         <Route path="/meds" element={<MedsPage />} />
         <Route path="/meds/:id" element={<MedDetailPage />} />
-        <Route path="/notes" element={<NotesPage />} />
+        <Route path="/insights" element={<InsightsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
     </Routes>

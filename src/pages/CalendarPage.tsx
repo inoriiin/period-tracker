@@ -1,14 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { addDays, eachDay, monthGrid, parseISO, toISO } from '@shared/dates.ts';
-import { medDayStatus } from '@shared/medSchedule.ts';
+import { cycleDayFor, groupPeriods, pastOvulationWindows } from '@shared/prediction.ts';
 import DayMedsSection from '../components/DayMedsSection';
 import DaySheet from '../components/DaySheet';
 import MonthGrid from '../components/MonthGrid';
+import { usePeriodPicker } from '../components/PeriodPicker';
+import YearView from '../components/YearView';
 import { Button, Card, Modal } from '../components/ui';
 import { useData } from '../data/DataProvider';
 import { usePrediction } from '../hooks/usePrediction';
 import { dayMarkers, type MarkContext } from '../lib/calendarMarks';
+import { formatDay, formatRange } from '../lib/format';
 
 const DESKTOP = () => window.matchMedia('(min-width: 1024px)').matches;
 
@@ -17,12 +20,14 @@ export default function CalendarPage() {
   const { today, prediction, cycles, periodDates } = usePrediction();
   const [params, setParams] = useSearchParams();
   const selected = params.get('date') ?? today;
-  const [month, setMonth] = useState(() =>
-    (selected ?? today).slice(0, 7),
-  );
-  const [view, setView] = useState<'month' | 'week'>('month');
+  const [month, setMonth] = useState(() => (selected ?? today).slice(0, 7));
+  const [view, setView] = useState<'week' | 'month' | 'year'>('month');
   const [desktop] = useState(DESKTOP);
   const [modal, setModal] = useState(false);
+  const { picker, openLog, openEdit } = usePeriodPicker();
+
+  const hideOvulation = data?.settings?.hide_ovulation ?? false;
+  const showCycleDay = data?.settings?.show_cycle_day ?? true;
 
   const ctx = useMemo<MarkContext>(() => {
     const predictedPeriods = [
@@ -30,30 +35,48 @@ export default function CalendarPage() {
         start: prediction.nextPeriodStart,
         end: addDays(prediction.nextPeriodStart, prediction.avgPeriodLen - 1),
       },
-      ...cycles.slice(1).map((c) => ({ start: c.periodStart, end: c.periodEnd })),
-    ];
-    const fertileWindows = [
-      { start: prediction.fertileStart, end: prediction.fertileEnd },
-      ...cycles.slice(1).map((c) => ({ start: c.fertileStart, end: c.fertileEnd })),
-    ];
-    const ovulations = new Set([
-      prediction.ovulation,
-      ...cycles.slice(1).map((c) => c.ovulation),
+      ...cycles.map((c) => ({ start: c.periodStart, end: c.periodEnd })),
+    ].filter((p) => p.start > today); // missed/rolled dates don't mark the past
+    const fertileWindows = hideOvulation
+      ? []
+      : [
+          ...pastOvulationWindows(periodDates, prediction.lutealLen).map((w) => ({
+            start: w.fertileStart,
+            end: w.fertileEnd,
+          })),
+          { start: prediction.fertileStart, end: prediction.fertileEnd },
+          ...cycles.map((c) => ({ start: c.fertileStart, end: c.fertileEnd })),
+        ];
+    const ovulations = hideOvulation
+      ? new Set<string>()
+      : new Set([
+          ...pastOvulationWindows(periodDates, prediction.lutealLen).map((w) => w.ovulation),
+          prediction.ovulation,
+          ...cycles.map((c) => c.ovulation),
+        ]);
+    const dataDates = new Set<string>([
+      ...(data?.notes ?? []).filter((n) => n.note).map((n) => n.date),
+      ...(data?.dayLogs ?? [])
+        .filter((l) => l.weight_kg !== null || Object.values(l.tags).some((t) => t.length > 0))
+        .map((l) => l.date),
     ]);
-    const noteDates = new Set<string>([
-      ...(data?.notes ?? []).filter((n) => n.note || n.mood.length).map((n) => n.date),
-      ...(data?.periodDays ?? []).filter((p) => p.note).map((p) => p.date),
-    ]);
+    const sexDates = new Set(
+      (data?.dayLogs ?? [])
+        .filter((l) => (l.tags['sex'] ?? []).some((t) => t !== 'none'))
+        .map((l) => l.date),
+    );
     return {
       periodDates: new Set(periodDates),
       predictedPeriods,
       fertileWindows,
       ovulations,
-      noteDates,
-      activityDates: new Set((data?.activities ?? []).map((a) => a.date)),
+      dataDates,
+      sexDates,
       hideActivityIcons: data?.settings?.hide_activity_icons ?? false,
+      showCycleDay,
+      cycleDayFor: (d) => cycleDayFor(d, periodDates, prediction),
     };
-  }, [data, prediction, cycles, periodDates]);
+  }, [data, prediction, cycles, periodDates, today, hideOvulation, showCycleDay]);
 
   const [y, m] = month.split('-').map(Number);
   const monthDates = monthGrid(y, m, 0);
@@ -79,41 +102,83 @@ export default function CalendarPage() {
     setMonth(toISO(first).slice(0, 7));
   };
 
+  const shiftWeek = (n: number) => {
+    select(addDays(selected ?? today, n * 7));
+  };
+
   const monthLabel = new Date(`${month}-15T00:00:00`).toLocaleDateString(undefined, {
     month: 'long',
     year: 'numeric',
   });
+
+  const earliestYear = useMemo(() => {
+    const first = groupPeriods(periodDates)[0];
+    return first ? Number(first.start.slice(0, 4)) : Number(today.slice(0, 4));
+  }, [periodDates, today]);
+  const years = useMemo(() => {
+    const to = Number(today.slice(0, 4)) + 1;
+    return Array.from({ length: to - earliestYear + 1 }, (_, i) => earliestYear + i);
+  }, [earliestYear, today]);
+
+  const sheet = (
+    <DaySheet
+      date={selected}
+      onDateChange={select}
+      medsSection={<DayMedsSection date={selected} today={today} />}
+    />
+  );
 
   return (
     <div className="calendar-page">
       <div className="cal-main">
         <Card>
           <div className="cal-toolbar">
-            <Button variant="ghost" onClick={() => shiftMonth(-1)} aria-label="Previous month">
-              ‹
-            </Button>
-            <h2 className="cal-title">{monthLabel}</h2>
-            <Button variant="ghost" onClick={() => shiftMonth(1)} aria-label="Next month">
-              ›
-            </Button>
-            <Button variant="ghost" onClick={() => setMonth(today.slice(0, 7))}>
+            <div className="view-toggle" role="group" aria-label="View">
+              {(['week', 'month', 'year'] as const).map((v) => (
+                <Button
+                  key={v}
+                  variant={view === v ? 'primary' : 'ghost'}
+                  aria-pressed={view === v}
+                  onClick={() => setView(v)}
+                >
+                  {v[0].toUpperCase() + v.slice(1)}
+                </Button>
+              ))}
+            </div>
+            {view === 'month' && (
+              <>
+                <Button variant="ghost" onClick={() => shiftMonth(-1)} aria-label="Previous month">
+                  ‹
+                </Button>
+                <h2 className="cal-title">{monthLabel}</h2>
+                <Button variant="ghost" onClick={() => shiftMonth(1)} aria-label="Next month">
+                  ›
+                </Button>
+              </>
+            )}
+            {view === 'week' && (
+              <>
+                <Button variant="ghost" onClick={() => shiftWeek(-1)} aria-label="Previous week">
+                  ‹
+                </Button>
+                <h2 className="cal-title">{formatRange(weekDates[0], weekDates[6])}</h2>
+                <Button variant="ghost" onClick={() => shiftWeek(1)} aria-label="Next week">
+                  ›
+                </Button>
+              </>
+            )}
+            <Button variant="ghost" onClick={() => select(today)}>
               Today
             </Button>
-            {desktop && (
-              <div className="view-toggle" role="group" aria-label="View">
-                <Button
-                  variant={view === 'month' ? 'primary' : 'ghost'}
-                  onClick={() => setView('month')}
-                >
-                  Month
+            {view !== 'year' && (
+              <span className="period-btns">
+                <Button variant="primary" onClick={openLog}>
+                  Log period
                 </Button>
-                <Button
-                  variant={view === 'week' ? 'primary' : 'ghost'}
-                  onClick={() => setView('week')}
-                >
-                  Week
+                <Button variant="ghost" onClick={openEdit}>
+                  Edit period dates
                 </Button>
-              </div>
+              </span>
             )}
             <label className="row-check">
               <input
@@ -125,7 +190,7 @@ export default function CalendarPage() {
                   )
                 }
               />
-              Hide activity icons
+              Hide hearts
             </label>
           </div>
 
@@ -137,61 +202,38 @@ export default function CalendarPage() {
             <p className="late-chip">Period is {prediction.daysLate} days late</p>
           )}
 
-          <MonthGrid
-            dates={view === 'month' ? monthDates : weekDates}
-            month={month}
-            marksFor={(d) => dayMarkers(d, ctx)}
-            today={today}
-            selected={selected}
-            onSelect={select}
-            renderExtras={(d) => {
-              const meds = (data?.meds ?? []).filter((m) => !m.archived);
-              const shown = meds.slice(0, 3);
-              const rest = meds.length - shown.length;
-              return (
-                <>
-                  {shown.map((m) => {
-                    const st = medDayStatus(m, data?.medLogs ?? [], d);
-                    if (st === 'none') return null;
-                    const char =
-                      st === 'taken'
-                        ? '●'
-                        : st === 'partial'
-                          ? '◐'
-                          : st === 'missed'
-                            ? '✗'
-                            : st === 'break'
-                              ? 'b'
-                              : '○';
-                    const cls =
-                      st === 'pending'
-                        ? d > today
-                          ? 'med-dot md-future'
-                          : 'med-dot md-pending'
-                        : `med-dot md-${m.color ?? 'sage'}`;
-                    return (
-                      <span key={m.id} className={cls} title={m.name} aria-hidden>
-                        {char}
-                      </span>
-                    );
-                  })}
-                  {rest > 0 && (
-                    <span className="med-dot md-more" aria-hidden>
-                      +{rest}
-                    </span>
-                  )}
-                </>
-              );
-            }}
-          />
+          {view === 'year' ? (
+            <YearView
+              years={years}
+              marksFor={(d) => dayMarkers(d, ctx)}
+              today={today}
+              onPickMonth={(ym) => {
+                setMonth(ym);
+                setView('month');
+              }}
+            />
+          ) : (
+            <MonthGrid
+              dates={view === 'month' ? monthDates : weekDates}
+              month={month}
+              marksFor={(d) => dayMarkers(d, ctx)}
+              today={today}
+              selected={selected}
+              onSelect={select}
+            />
+          )}
 
           <ul className="legend">
             <li><span className="sw sw-period" /> Period (logged)</li>
             <li><span className="sw sw-pred" /> Predicted period</li>
-            <li><span className="sw sw-fertile" /> Fertile window</li>
-            <li><span className="sw">✦</span> Ovulation</li>
-            <li><span className="sw">✎</span> Note</li>
-            <li><span className="sw">♥</span> Activity</li>
+            {!hideOvulation && (
+              <>
+                <li><span className="sw sw-fertile" /> Fertile window</li>
+                <li><span className="sw sw-ov" /> Ovulation (est.)</li>
+              </>
+            )}
+            <li><span className="sw"><span className="ic ic-data">●</span></span> Logged (tags/note/weight)</li>
+            <li><span className="sw"><span className="ic ic-sex">♥</span></span> Sex</li>
             <li><span className="sw sw-today" /> Today</li>
           </ul>
         </Card>
@@ -199,17 +241,31 @@ export default function CalendarPage() {
 
       {desktop ? (
         <aside className="cal-side">
-          <Card>
-            <DaySheet date={selected} medsSection={<DayMedsSection date={selected} today={today} />} />
-          </Card>
+          <Card>{sheet}</Card>
         </aside>
       ) : (
         modal && (
-          <Modal title={selected} onClose={() => setModal(false)}>
-            <DaySheet date={selected} medsSection={<DayMedsSection date={selected} today={today} />} />
+          <Modal
+            title={selected ? formatDay(selected) : ''}
+            titleHidden
+            onClose={() => setModal(false)}
+          >
+            {sheet}
           </Modal>
         )
       )}
+
+      {!desktop && view !== 'year' && (
+        <div className="cal-fabs">
+          <Button variant="primary" onClick={openLog}>
+            Log period
+          </Button>
+          <Button variant="ghost" onClick={openEdit}>
+            Edit period dates
+          </Button>
+        </div>
+      )}
+      {picker}
     </div>
   );
 }

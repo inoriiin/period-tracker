@@ -8,4 +8,5 @@ supabase/.temp
 supabase/.branches
 coverage
 *.local.txt
+*.docx
 shots

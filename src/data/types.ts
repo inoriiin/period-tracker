@@ -12,8 +12,29 @@ export interface Settings {
   recipient_emails: string[];
   reminder_toggles: ReminderToggles;
   hide_activity_icons: boolean;
+  /** Luteal phase length 8–17; null = 14. */
+  luteal_len: number | null;
+  /** Hide ovulation/fertile/pregnancy-chance (e.g. hormonal birth control). */
+  hide_ovulation: boolean;
+  /** Show small cycle-day numbers above calendar dates. */
+  show_cycle_day: boolean;
+  ui_prefs: UiPrefs;
   updated_at: string | null;
 }
+
+export interface UiPrefs {
+  categories?: { order?: string[]; hidden?: string[] };
+  med_sort?: MedSortMode;
+  [key: string]: unknown;
+}
+
+export type MedSortMode =
+  | 'first_added'
+  | 'recently_added'
+  | 'most_taken'
+  | 'most_skipped'
+  | 'az'
+  | 'custom';
 
 export interface ReminderToggles {
   dose_due: boolean;
@@ -33,22 +54,6 @@ export interface PeriodDay {
   flow_level: FlowLevel | null;
   symptoms: string[];
   mood: string[];
-  note: string | null;
-  created_at?: string | null;
-}
-
-export type ActivityType = 'vaginal' | 'oral' | 'masturbation' | 'other';
-
-export interface ActivityLog {
-  id: string;
-  date: string;
-  /** 'HH:MM' or null */
-  time: string | null;
-  type: ActivityType;
-  protection: 'protected' | 'unprotected' | null;
-  withdrawal: boolean;
-  emergency_contraception: boolean;
-  condom_failure: boolean;
   note: string | null;
   created_at?: string | null;
 }
@@ -89,11 +94,19 @@ export interface MedPurchase {
   created_at?: string | null;
 }
 
+/** One row per date; tags = { "<category id>": ["<tag id>", ...] }. */
+export interface DayLog {
+  date: string;
+  tags: Record<string, string[]>;
+  weight_kg: number | null;
+  updated_at?: string | null;
+}
+
 export interface AppData {
   settings: Settings | null;
   periodDays: PeriodDay[];
-  activities: ActivityLog[];
   notes: DayNote[];
+  dayLogs: DayLog[];
   meds: Medication[];
   medLogs: MedLog[];
   purchases: MedPurchase[];

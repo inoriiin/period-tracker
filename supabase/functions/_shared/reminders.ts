@@ -34,6 +34,10 @@ export interface SettingsRow {
   default_period_len: number;
   timezone: string;
   run_low_days: number;
+  /** Luteal phase length (null = 14). */
+  luteal_len?: number | null;
+  /** When true, ovulation/fertile predictions are hidden — no fertile reminders. */
+  hide_ovulation?: boolean;
   reminder_toggles: {
     dose_due?: boolean;
     missed_dose?: boolean;
@@ -110,6 +114,7 @@ export function computeDueReminders(input: ReminderInput): DueReminder[] {
     {
       defaultCycleLen: settings.default_cycle_len,
       defaultPeriodLen: settings.default_period_len,
+      lutealLen: settings.luteal_len ?? 14,
     },
     today,
   );
@@ -133,7 +138,11 @@ export function computeDueReminders(input: ReminderInput): DueReminder[] {
       } (~${pred.nextPeriodStart}).`,
     });
   }
-  if (t.fertile_start !== false && today === pred.fertileStart) {
+  if (
+    t.fertile_start !== false &&
+    settings.hide_ovulation !== true &&
+    today === pred.fertileStart
+  ) {
     out.push({
       type: 'fertile_start',
       ref_id: pred.fertileStart,

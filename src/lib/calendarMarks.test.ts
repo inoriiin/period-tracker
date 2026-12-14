@@ -6,9 +6,11 @@ const ctx = (over: Partial<MarkContext> = {}): MarkContext => ({
   predictedPeriods: [{ start: '2026-01-29', end: '2026-02-02' }],
   fertileWindows: [{ start: '2026-01-10', end: '2026-01-16' }],
   ovulations: new Set(['2026-01-15']),
-  noteDates: new Set(['2026-01-12']),
-  activityDates: new Set(['2026-01-11']),
+  dataDates: new Set(['2026-01-12']),
+  sexDates: new Set(['2026-01-11']),
   hideActivityIcons: false,
+  showCycleDay: true,
+  cycleDayFor: (d) => (d >= '2026-01-01' ? Number(d.slice(8, 10)) : null),
   ...over,
 });
 
@@ -35,9 +37,15 @@ describe('dayMarkers', () => {
     expect(dayMarkers('2026-01-14', ctx()).ovulation).toBe(false);
   });
 
-  it('note and activity flags; activity hidden when toggle on', () => {
-    expect(dayMarkers('2026-01-12', ctx()).note).toBe(true);
-    expect(dayMarkers('2026-01-11', ctx()).activity).toBe(true);
-    expect(dayMarkers('2026-01-11', ctx({ hideActivityIcons: true })).activity).toBe(false);
+  it('hasData and sex flags; sex hidden when toggle on', () => {
+    expect(dayMarkers('2026-01-12', ctx()).hasData).toBe(true);
+    expect(dayMarkers('2026-01-11', ctx()).sex).toBe(true);
+    expect(dayMarkers('2026-01-11', ctx({ hideActivityIcons: true })).sex).toBe(false);
+  });
+
+  it('cycleDay shown only when enabled', () => {
+    expect(dayMarkers('2026-01-05', ctx()).cycleDay).toBe(5);
+    expect(dayMarkers('2026-01-05', ctx({ showCycleDay: false })).cycleDay).toBeNull();
+    expect(dayMarkers('2025-12-31', ctx()).cycleDay).toBeNull();
   });
 });

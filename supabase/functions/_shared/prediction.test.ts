@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, eachDay } from './dates.ts';
 import {
+  cycleDayFor,
+  cycleHistory,
+  cycleStats,
   fertileInfoForDate,
   futureCycles,
   groupPeriods,
+  pastOvulationWindows,
   predict,
-  pregnancyChance,
-  type Activity,
+  pregnancyChanceForTags,
 } from './prediction.ts';
 
 /** 5-day periods starting at each given start date. */
@@ -122,7 +125,7 @@ describe('futureCycles', () => {
   it('produces cycles through untilDate covering at least 3 months', () => {
     const p = predict(periodsFromStarts(['2026-01-01']), {}, '2026-01-05');
     const until = addDays(p.nextPeriodStart, 100);
-    const cycles = futureCycles(p, until);
+    const cycles = futureCycles(p, until, '2026-01-05');
     expect(cycles.length).toBeGreaterThanOrEqual(4); // 100 days / 28
     expect(cycles[0].periodStart).toBe('2026-01-29');
     expect(cycles[0].periodEnd).toBe('2026-02-02'); // avgPeriodLen 5
@@ -160,55 +163,134 @@ describe('fertileInfoForDate', () => {
   });
 });
 
-describe('pregnancyChance', () => {
+describe('lutealLen', () => {
+  it('shifts ovulation estimates when a custom luteal length is set', () => {
+    const dates = periodsFromStarts(['2026-01-01']);
+    const p = predict(dates, { lutealLen: 12 }, '2026-01-05');
+    expect(p.lutealLen).toBe(12);
+    expect(p.ovulation).toBe('2026-01-17'); // next 01-29 minus 12
+    expect(p.fertileStart).toBe('2026-01-12');
+    expect(p.fertileEnd).toBe('2026-01-18');
+  });
+});
+
+describe('late / skip month', () => {
+  it('keeps counting cycle day and rolls future predicted starts to tomorrow', () => {
+    // Two 30-day cycles then a gap: next was expected 12-30, today is 01-09
+    const starts = ['2025-10-01', '2025-10-31', '2025-11-30'];
+    const dates = periodsFromStarts(starts);
+    const today = '2026-01-09';
+    const p = predict(dates, {}, today);
+    expect(p.late).toBe(true);
+    expect(p.daysLate).toBe(10);
+    expect(p.currentCycleDay).toBe(41); // still counting (cycle day 41)
+
+    const cycles = futureCycles(p, addDays(today, 100), today);
+    expect(cycles[0].periodStart).toBe('2026-01-10'); // today + 1
+    expect(cycles[1].periodStart).toBe(addDays('2026-01-10', p.avgCycleLen));
+    // current cycle ovulation estimate stays anchored to the missed start
+    expect(p.ovulation).toBe('2025-12-16'); // 12-30 - 14, in the past — not moved
+  });
+});
+
+describe('cycleHistory + cycleStats', () => {
+  it('lists completed cycles newest-first plus the current cycle', () => {
+    const starts = ['2025-09-01', '2025-10-01', '2025-11-16'];
+    const dates = periodsFromStarts(starts);
+    const h = cycleHistory(dates, '2025-12-01');
+    expect(h).toHaveLength(3);
+    expect(h[0].current).toBe(true);
+    expect(h[0].start).toBe('2025-11-16');
+    expect(h[0].length).toBe(16); // 11-16 → 12-01 so far
+    expect(h[1]).toEqual({
+      start: '2025-10-01',
+      end: '2025-11-15',
+      length: 46,
+      periodLength: 5,
+      current: false,
+    });
+    expect(h[2].length).toBe(30);
+
+    const s = cycleStats(h);
+    expect(s.avgCycle).toBe(38); // (30 + 46) / 2 — ALL completed cycles
+    expect(s.min).toBe(30);
+    expect(s.max).toBe(46);
+    expect(s.avgPeriod).toBe(5);
+  });
+
+  it('returns nulls when no completed cycles', () => {
+    expect(cycleStats(cycleHistory([], '2026-01-01'))).toEqual({
+      avgCycle: null,
+      avgPeriod: null,
+      min: null,
+      max: null,
+    });
+  });
+});
+
+describe('cycleDayFor', () => {
+  const dates = periodsFromStarts(['2026-01-01', '2026-01-29']);
+  const p = predict(dates, {}, '2026-02-10'); // next 02-26, avg 28
+
+  it('counts from the latest logged start, keeps counting when late', () => {
+    expect(cycleDayFor('2026-01-01', dates, p)).toBe(1);
+    expect(cycleDayFor('2026-01-29', dates, p)).toBe(1);
+    expect(cycleDayFor('2026-02-10', dates, p)).toBe(13); // still in cycle 2
+  });
+
+  it('walks predicted starts for future dates', () => {
+    expect(cycleDayFor('2026-02-26', dates, p)).toBe(1);
+    expect(cycleDayFor('2026-03-01', dates, p)).toBe(4);
+  });
+
+  it('null before the first logged period / with no history', () => {
+    expect(cycleDayFor('2025-12-31', dates, p)).toBeNull();
+    expect(cycleDayFor('2026-01-01', [], predict([], {}, '2026-01-01'))).toBeNull();
+  });
+});
+
+describe('pastOvulationWindows', () => {
+  it('derives ovulation from the actual next start for completed cycles', () => {
+    const dates = periodsFromStarts(['2025-10-01', '2025-10-31', '2025-11-30']);
+    const w = pastOvulationWindows(dates);
+    expect(w).toHaveLength(2);
+    expect(w[0].ovulation).toBe('2025-10-17'); // 10-31 - 14
+    expect(w[1].ovulation).toBe('2025-11-16'); // 11-30 - 14
+    expect(w[1].fertileStart).toBe('2025-11-11');
+    expect(w[1].fertileEnd).toBe('2025-11-17');
+    const w12 = pastOvulationWindows(dates, 12);
+    expect(w12[1].ovulation).toBe('2025-11-18');
+  });
+});
+
+describe('pregnancyChanceForTags', () => {
   const dates = periodsFromStarts(['2026-01-01']);
   const p = predict(dates, {}, '2026-01-05');
   // ovulation 01-15, fertile 01-10..01-16
+  const chance = (tags: string[], date: string) =>
+    pregnancyChanceForTags(tags, date, dates, p);
 
-  const act = (a: Partial<Activity>): Activity => ({
-    type: 'vaginal',
-    protection: 'unprotected',
-    ...a,
-  });
-
-  it('returns null for oral, masturbation and other', () => {
-    for (const type of ['oral', 'masturbation', 'other'] as const) {
-      expect(pregnancyChance(act({ type }), '2026-01-12', dates, p)).toBeNull();
-    }
-  });
-
-  it('returns null for protected vaginal unless condom_failure', () => {
-    expect(
-      pregnancyChance(act({ protection: 'protected' }), '2026-01-12', dates, p),
-    ).toBeNull();
-    expect(
-      pregnancyChance(
-        act({ protection: 'protected', condom_failure: true }),
-        '2026-01-12',
-        dates,
-        p,
-      ),
-    ).toBe('high');
-  });
-
-  it('treats null protection on vaginal as unprotected', () => {
-    expect(pregnancyChance(act({ protection: null }), '2026-01-12', dates, p)).toBe('high');
+  it('returns null unless tags include unprotected', () => {
+    expect(chance([], '2026-01-12')).toBeNull();
+    expect(chance(['protected'], '2026-01-12')).toBeNull();
+    expect(chance(['oral', 'orgasm'], '2026-01-12')).toBeNull();
+    expect(chance(['none'], '2026-01-12')).toBeNull();
   });
 
   it('High inside the fertile window and within 1 day of ovulation', () => {
-    expect(pregnancyChance(act({}), '2026-01-10', dates, p)).toBe('high'); // window edge
-    expect(pregnancyChance(act({}), '2026-01-16', dates, p)).toBe('high'); // window edge
-    expect(pregnancyChance(act({}), '2026-01-14', dates, p)).toBe('high'); // ov - 1
-    expect(pregnancyChance(act({}), '2026-01-15', dates, p)).toBe('high'); // ovulation
+    expect(chance(['unprotected'], '2026-01-10')).toBe('high'); // window edge
+    expect(chance(['unprotected'], '2026-01-16')).toBe('high'); // window edge
+    expect(chance(['unprotected'], '2026-01-14')).toBe('high'); // ov - 1
+    expect(chance(['unprotected'], '2026-01-15')).toBe('high'); // ovulation
   });
 
   it('Medium within 2 days outside the window', () => {
-    expect(pregnancyChance(act({}), '2026-01-08', dates, p)).toBe('medium'); // start - 2
-    expect(pregnancyChance(act({}), '2026-01-18', dates, p)).toBe('medium'); // end + 2
+    expect(chance(['unprotected'], '2026-01-08')).toBe('medium'); // start - 2
+    expect(chance(['unprotected'], '2026-01-18')).toBe('medium'); // end + 2
   });
 
   it('Low far from the window', () => {
-    expect(pregnancyChance(act({}), '2026-01-05', dates, p)).toBe('low');
-    expect(pregnancyChance(act({}), '2026-01-22', dates, p)).toBe('low');
+    expect(chance(['unprotected'], '2026-01-05')).toBe('low');
+    expect(chance(['unprotected'], '2026-01-22')).toBe('low');
   });
 });

@@ -27,6 +27,13 @@ export interface Medication {
   archived: boolean;
   /** Date the med was first started (display/metadata). */
   start_date: string;
+  /** Optional pause window (part-B features); null = not paused. */
+  paused_from?: string | null;
+  paused_until?: string | null;
+  /** Manual ordering for the meds list; null = default order. */
+  sort_order?: number | null;
+  /** Insert timestamp (used by "recently/first added" sorts). */
+  created_at?: string | null;
 }
 
 export interface MedLog {
@@ -37,6 +44,16 @@ export interface MedLog {
 }
 
 const mod = (n: number, m: number) => ((n % m) + m) % m;
+
+/** True when `date` falls inside the med's pause window. An open-ended
+ * pause (paused_until null) covers every day from paused_from; an expired
+ * pause (paused_until < date) no longer applies. */
+export function isPaused(med: Medication, date: string): boolean {
+  if (med.paused_from == null) return false;
+  if (date < med.paused_from) return false;
+  if (med.paused_until != null && date > med.paused_until) return false;
+  return true;
+}
 
 /** True when `date` is a scheduled "on" day for the med. The on/off pattern
  * repeats in both directions from cycle_start down to start_date; dates before
@@ -93,7 +110,7 @@ export function scheduleRange(
 
 /** Scheduled dose slots for a date; empty on break days, when archived, or past end_date. */
 export function dosesForDate(med: Medication, date: string): { scheduled_time: string }[] {
-  if (med.archived || !isOnDay(med, date)) return [];
+  if (med.archived || isPaused(med, date) || !isOnDay(med, date)) return [];
   return med.times_of_day.map((scheduled_time) => ({ scheduled_time }));
 }
 
@@ -113,7 +130,7 @@ export function runOutDate(med: Medication, from: string): string | null {
   let covered: string | null = null;
   const cap = addDays(from, THREE_YEARS_DAYS);
   for (let d = from; d <= cap; d = addDays(d, 1)) {
-    if (!isOnDay(med, d)) continue;
+    if (!isOnDay(med, d) || isPaused(med, d)) continue;
     if (stock < daily) return covered;
     stock -= daily;
     covered = d;
@@ -148,7 +165,14 @@ export function supplyFrom(
   return today;
 }
 
-export type MedDayStatus = 'none' | 'break' | 'pending' | 'partial' | 'taken' | 'missed';
+export type MedDayStatus =
+  | 'none'
+  | 'break'
+  | 'paused'
+  | 'pending'
+  | 'partial'
+  | 'taken'
+  | 'missed';
 
 /**
  * Aggregate status of a med on a date — drives calendar dots and adherence UI.
@@ -162,6 +186,7 @@ export function medDayStatus(
   logs: Pick<MedLog, 'med_id' | 'date' | 'scheduled_time' | 'status'>[],
   date: string,
 ): MedDayStatus {
+  if (isPaused(med, date) && !med.archived) return 'paused';
   if (med.archived || !isOnDay(med, date)) {
     // A day before cycle_start / past end_date counts as 'none', an in-cycle
     // off day counts as 'break'.

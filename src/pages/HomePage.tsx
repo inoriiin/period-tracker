@@ -1,33 +1,38 @@
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
-import { addDays, diffDays } from '@shared/dates.ts';
+import { diffDays } from '@shared/dates.ts';
+import { groupPeriods, pregnancyChanceForTags } from '@shared/prediction.ts';
 import { dosesForDate } from '@shared/medSchedule.ts';
 import { PHASE_INFO } from '../content/phases';
+import { displayPhase } from '../components/DaySheet';
 import DayMedsSection from '../components/DayMedsSection';
 import DaySheet from '../components/DaySheet';
+import { usePeriodPicker } from '../components/PeriodPicker';
 import { Button, Card, Modal } from '../components/ui';
 import { useData } from '../data/DataProvider';
 import { usePrediction } from '../hooks/usePrediction';
+import { formatDate, formatDay, formatTime } from '../lib/format';
 
-function fertileStatus(
-  today: string,
-  fStart: string,
-  fEnd: string,
-): string {
-  if (today >= fStart && today <= fEnd) return `Fertile window now (blue days) until ${fEnd}`;
+function fertileStatus(today: string, fStart: string, fEnd: string): string {
+  if (today >= fStart && today <= fEnd)
+    return `Fertile window now (blue days) until ${formatDate(fEnd)}`;
   const d = diffDays(today, fStart);
-  if (d > 0) return `Fertile window starts in ${d} day${d === 1 ? '' : 's'} (${fStart})`;
+  if (d > 0)
+    return `Fertile window starts in ${d} day${d === 1 ? '' : 's'} (${formatDate(fStart)})`;
   return 'Fertile window has passed for this cycle';
 }
 
+const CHANCE_LABEL = { low: 'Low', medium: 'Medium', high: 'High' } as const;
+
 export default function HomePage() {
   const { data, run } = useData();
-  const { today, prediction } = usePrediction();
-  const [sheet, setSheet] = useState<'note' | 'activity' | 'day' | null>(null);
+  const { today, prediction, periodDates } = usePrediction();
+  const [dayOpen, setDayOpen] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const { picker, openLog } = usePeriodPicker();
 
   const name = data?.settings?.display_name ?? 'Ylya';
-  const isPeriodToday = data?.periodDays.some((p) => p.date === today) ?? false;
+  const hideOvulation = data?.settings?.hide_ovulation ?? false;
   const meds = (data?.meds ?? []).filter((m) => !m.archived);
   const todaysDoses = meds
     .flatMap((m) => dosesForDate(m, today).map((d) => ({ med: m, time: d.scheduled_time })))
@@ -36,7 +41,17 @@ export default function HomePage() {
     data?.medLogs.find(
       (l) => l.med_id === medId && l.date === today && l.scheduled_time === time,
     );
-  const info = PHASE_INFO[prediction.phase];
+
+  const isPeriodToday = data?.periodDays.some((p) => p.date === today) ?? false;
+  const periodDayNum = isPeriodToday
+    ? diffDays(groupPeriods(periodDates)[groupPeriods(periodDates).length - 1].start, today) + 1
+    : null;
+  const sexTags = data?.dayLogs.find((l) => l.date === today)?.tags['sex'] ?? [];
+  const chance = hideOvulation
+    ? null
+    : pregnancyChanceForTags(sexTags, today, periodDates, prediction);
+
+  const info = PHASE_INFO[displayPhase(prediction.phase, hideOvulation)];
 
   const markTaken = (medId: string, time: string) =>
     run((r) =>
@@ -73,20 +88,32 @@ export default function HomePage() {
         </p>
       )}
       <div className="home-grid">
-        <Card title="Today">
+        <Card>
+          <p className="big-status">
+            {isPeriodToday
+              ? `Period: day ${periodDayNum}`
+              : prediction.late
+                ? `Period: ${prediction.daysLate} days late`
+                : `Period in ${prediction.daysUntilPeriod} day${prediction.daysUntilPeriod === 1 ? '' : 's'}`}
+          </p>
           <p>
             Cycle day <b>{prediction.currentCycleDay}</b> ·{' '}
-            <span className={`phase-tag phase-${prediction.phase}`}>{prediction.phase}</span>
+            <span className={`phase-tag phase-${displayPhase(prediction.phase, hideOvulation)}`}>
+              {displayPhase(prediction.phase, hideOvulation)}
+            </span>
           </p>
-          <p>
-            Next period <b>{prediction.nextPeriodStart}</b> —{' '}
-            {prediction.late
-              ? `${prediction.daysLate} days late`
-              : prediction.daysUntilPeriod === 0
-                ? 'expected today'
-                : `in ${prediction.daysUntilPeriod} days`}
+          <p className="hint">
+            Next period{' '}
+            <b>{prediction.late ? 'expected' : formatDate(prediction.nextPeriodStart)}</b>
           </p>
-          <p>{fertileStatus(today, prediction.fertileStart, prediction.fertileEnd)}</p>
+          {chance && (
+            <p className={`chance chance-${chance}`}>
+              Chance of pregnancy today: <b>{CHANCE_LABEL[chance]}</b>
+            </p>
+          )}
+          {!hideOvulation && (
+            <p>{fertileStatus(today, prediction.fertileStart, prediction.fertileEnd)}</p>
+          )}
           {prediction.isDefault && (
             <p className="hint">Default estimate ({prediction.avgCycleLen}/{prediction.avgPeriodLen}) — log periods to personalise.</p>
           )}
@@ -97,35 +124,15 @@ export default function HomePage() {
 
         <Card title="Quick log">
           <div className="quick-actions">
-            {isPeriodToday ? (
-              <p>
-                Period day logged ✓{' '}
-                <Button variant="ghost" onClick={() => setSheet('day')}>
-                  Edit / ended?
-                </Button>
-              </p>
-            ) : (
-              <Button
-                onClick={() =>
-                  void run((r) =>
-                    r.upsertPeriodDay({
-                      date: today,
-                      flow_level: null,
-                      symptoms: [],
-                      mood: [],
-                      note: null,
-                    }),
-                  ).catch((e) => setErr(e instanceof Error ? e.message : 'Failed'))
-                }
-              >
-                💧 Period started today
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setSheet('note')}>
-              ✎ Add note
+            <Button onClick={openLog}>💧 Log period</Button>
+            <Button variant="ghost" onClick={() => setDayOpen(true)}>
+              😌 Symptoms & mood
             </Button>
-            <Button variant="ghost" onClick={() => setSheet('activity')}>
-              ♥ Log activity
+            <Button variant="ghost" onClick={() => setDayOpen(true)}>
+              ✎ Notes
+            </Button>
+            <Button variant="ghost" onClick={openLog}>
+              Edit period dates
             </Button>
           </div>
         </Card>
@@ -154,6 +161,10 @@ export default function HomePage() {
                         {taken ? '☑' : log?.status === 'skipped' ? '⊘' : '☐'}
                       </span>{' '}
                       {time} · {med.name} {med.dose}
+                      {taken && log?.taken_at && (
+                        <small className="taken-at"> · Taken {formatTime(log.taken_at)}</small>
+                      )}
+                      {log?.status === 'skipped' && <small className="taken-at"> · Skipped</small>}
                     </button>
                     {!taken && (
                       <Button
@@ -183,19 +194,20 @@ export default function HomePage() {
             {prediction.late ? `${prediction.daysLate} days late` : prediction.daysUntilPeriod}
           </p>
           {prediction.inPms && (
-            <p className="hint">PMS may have started around {prediction.pmsStart}.</p>
+            <p className="hint">PMS may have started around {formatDate(prediction.pmsStart)}.</p>
           )}
           {!prediction.inPms && prediction.phase === 'luteal' && (
-            <p className="hint">PMS may start around {prediction.pmsStart}.</p>
+            <p className="hint">PMS may start around {formatDate(prediction.pmsStart)}.</p>
           )}
         </Card>
       </div>
 
-      {sheet && (
-        <Modal title={addDays(today, 0)} onClose={() => setSheet(null)}>
+      {dayOpen && (
+        <Modal title={formatDay(today)} titleHidden onClose={() => setDayOpen(false)}>
           <DaySheet date={today} medsSection={<DayMedsSection date={today} today={today} />} />
         </Modal>
       )}
+      {picker}
     </div>
   );
 }

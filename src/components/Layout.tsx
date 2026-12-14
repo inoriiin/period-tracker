@@ -8,7 +8,7 @@ const tabs = [
   { to: '/', label: 'Home', icon: '⌂' },
   { to: '/calendar', label: 'Calendar', icon: '▦' },
   { to: '/meds', label: 'Meds', icon: '✚' },
-  { to: '/notes', label: 'Notes', icon: '✎' },
+  { to: '/insights', label: 'Insights', icon: '◧' },
   { to: '/settings', label: 'Settings', icon: '⚙' },
 ];
 

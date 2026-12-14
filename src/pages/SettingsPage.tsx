@@ -28,6 +28,9 @@ export default function SettingsPage() {
   const [tz, setTz] = useState<string | null>(null);
   const [emails, setEmails] = useState<string | null>(null);
   const [toggles, setToggles] = useState<ReminderToggles | null>(null);
+  const [luteal, setLuteal] = useState<number | null | undefined>(undefined);
+  const [hideOvulation, setHideOvulation] = useState<boolean | null>(null);
+  const [showCycleDay, setShowCycleDay] = useState<boolean | null>(null);
   const [hideIcons, setHideIcons] = useState<boolean | null>(null);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -51,6 +54,9 @@ export default function SettingsPage() {
             .map((e) => e.trim())
             .filter(Boolean),
           reminder_toggles: t,
+          luteal_len: luteal === undefined ? s!.luteal_len : luteal,
+          hide_ovulation: hideOvulation ?? s!.hide_ovulation,
+          show_cycle_day: showCycleDay ?? s!.show_cycle_day,
           hide_activity_icons: hideIcons ?? s!.hide_activity_icons,
         }),
       );
@@ -82,38 +88,88 @@ export default function SettingsPage() {
           }}
         />
       </Card>
-      <Card title="Cycle defaults">
+      <Card title="Cycle and ovulation">
         <div className="row">
-          <Field label="Default cycle length (days)" htmlFor="s-cycle">
-            <input
+          <Field label="Cycle length" htmlFor="s-cycle">
+            <select
               id="s-cycle"
-              type="number"
-              min={15}
-              max={60}
               value={cycleLen ?? s.default_cycle_len}
               onChange={(e) => setCycleLen(num(e.target.value, s.default_cycle_len))}
-            />
+            >
+              {Array.from({ length: 80 }, (_, i) => i + 21).map((n) => (
+                <option key={n} value={n}>
+                  {n} days
+                </option>
+              ))}
+            </select>
           </Field>
-          <Field label="Default period length (days)" htmlFor="s-period">
-            <input
+          <Field label="Period length" htmlFor="s-period">
+            <select
               id="s-period"
-              type="number"
-              min={1}
-              max={15}
               value={periodLen ?? s.default_period_len}
               onChange={(e) => setPeriodLen(num(e.target.value, s.default_period_len))}
-            />
+            >
+              {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? 'day' : 'days'}
+                </option>
+              ))}
+            </select>
           </Field>
-          <Field label="Run-low threshold (days)" htmlFor="s-runlow">
-            <input
-              id="s-runlow"
-              type="number"
-              min={0}
-              value={runLow ?? s.run_low_days}
-              onChange={(e) => setRunLow(num(e.target.value, s.run_low_days))}
-            />
+          <Field label="Luteal phase" htmlFor="s-luteal">
+            <select
+              id="s-luteal"
+              value={luteal === undefined ? (s.luteal_len ?? 'unset') : (luteal ?? 'unset')}
+              onChange={(e) => setLuteal(e.target.value === 'unset' ? null : Number(e.target.value))}
+            >
+              <option value="unset">Not set (14)</option>
+              {Array.from({ length: 10 }, (_, i) => i + 8).map((n) => (
+                <option key={n} value={n}>
+                  {n} days
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
+        <p className="hint">
+          Predictions use these until you've logged a few periods — then your logged data takes
+          over.
+        </p>
+        <p className="hint">
+          Luteal phase: time between ovulation and the start of your period. If you know yours,
+          it makes ovulation predictions more accurate.
+        </p>
+        <label className="row-check">
+          <input
+            type="checkbox"
+            checked={hideOvulation ?? s.hide_ovulation}
+            onChange={(e) => setHideOvulation(e.target.checked)}
+          />
+          Hide ovulation &amp; pregnancy chance
+        </label>
+        <p className="hint">
+          Turn on if you're on hormonal birth control (e.g. the pill) — it stops ovulation, so
+          these predictions don't apply.
+        </p>
+        <label className="row-check">
+          <input
+            type="checkbox"
+            checked={showCycleDay ?? s.show_cycle_day}
+            onChange={(e) => setShowCycleDay(e.target.checked)}
+          />
+          Display cycle day on calendar
+        </label>
+      </Card>
+      <Card title="Meds">
+        <Field label="Run-low threshold (days)" htmlFor="s-runlow">
+          <input
+            id="s-runlow"
+            type="number"
+            min={0}
+            value={runLow ?? s.run_low_days}
+            onChange={(e) => setRunLow(num(e.target.value, s.run_low_days))}
+          />
+        </Field>
       </Card>
       <Card title="Reminders">
         <Field label="Timezone" htmlFor="s-tz">
@@ -147,7 +203,9 @@ export default function SettingsPage() {
             ['missed_dose', 'Missed dose follow-up'],
             ['period_soon', 'Period expected soon'],
             ['period_today', 'Period expected today'],
-            ['fertile_start', 'Fertile window starting'],
+            ...(!(hideOvulation ?? s.hide_ovulation)
+              ? [['fertile_start', 'Fertile window starting'] as const]
+              : []),
             ['low_stock', 'Med running low'],
           ] as const
         ).map(([key, label]) => (

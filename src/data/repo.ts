@@ -1,5 +1,4 @@
 import type {
-  ActivityLog,
   AppData,
   DayNote,
   MedLog,
@@ -20,10 +19,10 @@ export interface Repo {
   upsertDayNote(row: DayNote): Promise<void>;
   deleteDayNote(date: string): Promise<void>;
 
-  saveActivity(row: Omit<ActivityLog, 'id'> & { id?: string }): Promise<ActivityLog>;
-  deleteActivity(id: string): Promise<void>;
+  upsertDayLog(row: { date: string; tags: Record<string, string[]>; weight_kg?: number | null }): Promise<void>;
+  deleteDayLog(date: string): Promise<void>;
 
-  saveMedication(med: Partial<Medication> & { id?: string; name: string }): Promise<Medication>;
+  saveMedication(med: Partial<Medication> & { id?: string }): Promise<Medication>;
   setMedArchived(id: string, archived: boolean): Promise<void>;
 
   upsertMedLog(row: {

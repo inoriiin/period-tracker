@@ -3,7 +3,7 @@ import { zonedDateTimeToISO } from './dates.ts';
 import type { Medication } from './medSchedule.ts';
 import { buildDigestEmail, computeDueReminders, type SettingsRow } from './reminders.ts';
 
-const TZ = 'Asia/Manila'; // UTC+8, no DST — easy to reason about
+const TZ = 'Asia/Manila'; // UTC+8, no DST � easy to reason about
 
 const at = (date: string, hhmm: string) => new Date(zonedDateTimeToISO(date, hhmm, TZ));
 
@@ -123,7 +123,7 @@ describe('missed_dose', () => {
 });
 
 describe('daytime-gated reminders', () => {
-  // period start 2026-01-01 → next 01-29, ovulation 01-15, fertile 01-10..16
+  // period start 2026-01-01 ? next 01-29, ovulation 01-15, fertile 01-10..16
   const periodDates = ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05'];
   const m = med({ times_of_day: ['23:00'] }); // avoid dose noise
 
@@ -182,6 +182,37 @@ describe('daytime-gated reminders', () => {
     }
   });
 
+  it('hide_ovulation suppresses fertile_start even when the toggle is on', () => {
+    const out = computeDueReminders({
+      now: at('2026-01-10', '12:00'),
+      settings: settings({ hide_ovulation: true }),
+      meds: [m],
+      medLogs: [],
+      periodDates,
+    });
+    expect(out.find((r) => r.type === 'fertile_start')).toBeUndefined();
+  });
+
+  it('custom luteal_len shifts the fertile reminder date', () => {
+    // luteal 12 ? ovulation 01-17, fertile starts 01-12
+    const out = computeDueReminders({
+      now: at('2026-01-12', '12:00'),
+      settings: settings({ luteal_len: 12 }),
+      meds: [m],
+      medLogs: [],
+      periodDates,
+    });
+    expect(out.find((r) => r.type === 'fertile_start')?.ref_id).toBe('2026-01-12');
+    const old = computeDueReminders({
+      now: at('2026-01-10', '12:00'),
+      settings: settings({ luteal_len: 12 }),
+      meds: [m],
+      medLogs: [],
+      periodDates,
+    });
+    expect(old.find((r) => r.type === 'fertile_start')).toBeUndefined();
+  });
+
   it('toggles off suppress their reminders', () => {
     const out = computeDueReminders({
       now: at('2026-01-27', '12:00'),
@@ -198,7 +229,7 @@ describe('daytime-gated reminders', () => {
 
 describe('low_stock', () => {
   it('fires at/below threshold and when out of stock', () => {
-    // 21/7, 1 slot/day, stock 5 → ~5+ days supply (incl. a break pause)
+    // 21/7, 1 slot/day, stock 5 ? ~5+ days supply (incl. a break pause)
     const low = med({ times_of_day: ['08:00'], stock_qty: 5 });
     const out = computeDueReminders({
       now: at('2026-01-10', '12:00'),
@@ -252,5 +283,20 @@ describe('buildDigestEmail', () => {
       expect(many.text.toLowerCase()).not.toContain(w);
       expect(many.html.toLowerCase()).not.toContain(w);
     }
+  });
+});
+
+describe('paused meds', () => {
+  it('a paused med gets no dose_due reminder', () => {
+    const p = med({ paused_from: '2026-01-01', paused_until: '2026-01-20' });
+    const out = computeDueReminders({
+      now: at('2026-01-05', '08:30'),
+      settings: settings(),
+      meds: [p],
+      medLogs: [],
+      periodDates: [],
+    });
+    expect(out.filter((r) => r.type === 'dose_due')).toHaveLength(0);
+    // and none after resume either is NOT tested here — covered by medSchedule tests
   });
 });

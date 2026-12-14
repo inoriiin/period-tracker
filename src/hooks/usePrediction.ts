@@ -22,10 +22,11 @@ export function usePrediction(): PredictionState {
       {
         defaultCycleLen: data?.settings?.default_cycle_len ?? 28,
         defaultPeriodLen: data?.settings?.default_period_len ?? 5,
+        lutealLen: data?.settings?.luteal_len ?? 14,
       },
       today,
     );
-    const cycles = futureCycles(prediction, addDays(today, 186));
+    const cycles = futureCycles(prediction, addDays(today, 186), today);
     return { today, prediction, cycles, periodDates };
   }, [data, today]);
 }

@@ -5,6 +5,7 @@ import {
   daysOfSupply,
   dosesForDate,
   isOnDay,
+  isPaused,
   medDayStatus,
   nextRestart,
   packDay,
@@ -263,5 +264,37 @@ describe('schedule repeats backward from cycle_start', () => {
     expect(medDayStatus(med, [], '2025-09-30')).toBe('none');
     expect(packDay(med, '2025-09-30')).toBeNull();
     expect(packDay(med, '2025-11-12')).toEqual({ dayInCycle: 22, on: false });
+  });
+});
+
+describe('pause window', () => {
+  const paused = makeMed({ paused_from: '2025-01-10', paused_until: '2025-01-15' });
+
+  it('isPaused covers [paused_from, paused_until], open-ended and expired', () => {
+    expect(isPaused(paused, '2025-01-09')).toBe(false);
+    expect(isPaused(paused, '2025-01-10')).toBe(true);
+    expect(isPaused(paused, '2025-01-15')).toBe(true);
+    expect(isPaused(paused, '2025-01-16')).toBe(false);
+    expect(isPaused(makeMed({ paused_from: '2025-01-10', paused_until: null }), '2025-06-01')).toBe(true);
+    expect(isPaused(makeMed(), '2025-01-10')).toBe(false);
+  });
+
+  it('dosesForDate returns [] on paused days and resumes after', () => {
+    expect(dosesForDate(paused, '2025-01-10')).toEqual([]);
+    expect(dosesForDate(paused, '2025-01-16')).toEqual([{ scheduled_time: '08:00' }]);
+  });
+
+  it('runOutDate does not consume stock on paused days', () => {
+    // 5 pills, 1/day, continuous: without the pause supply from Jan 9 would
+    // run out Jan 13; the Jan 10-14 pause skips those days entirely.
+    const cont = makeMed({ stock_qty: 5, paused_from: '2025-01-10', paused_until: '2025-01-14', days_on: 21, days_off: 0, cycle_start: '2025-01-01' });
+    // Jan 9 on, Jan 10-14 paused (skip), Jan 15-18 consume 4 → run out Jan 18
+    expect(runOutDate(cont, '2025-01-09')).toBe('2025-01-18');
+    expect(daysOfSupply(cont, '2025-01-09')).toBe(10); // 9th..18th inclusive
+  });
+
+  it("medDayStatus returns 'paused' inside the window", () => {
+    expect(medDayStatus(paused, [], '2025-01-12')).toBe('paused');
+    expect(medDayStatus(paused, [], '2025-01-16')).toBe('pending');
   });
 });

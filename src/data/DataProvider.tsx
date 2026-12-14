@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -28,12 +29,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const loadedOnce = useRef(false);
 
   const reload = useCallback(async () => {
-    setLoading(true);
+    // Only the first load shows the full-screen gate — later reloads (after
+    // mutations) refresh silently so open sheets/modals aren't unmounted.
+    if (!loadedOnce.current) setLoading(true);
     setError(false);
     try {
       setData(await repo.loadAll());
+      loadedOnce.current = true;
     } catch {
       setError(true);
     } finally {

@@ -1,5 +1,4 @@
 import type { DayMarks } from '../lib/calendarMarks';
-import type { ReactNode } from 'react';
 
 interface Props {
   dates: string[];
@@ -9,8 +8,8 @@ interface Props {
   today: string;
   selected: string | null;
   onSelect: (date: string) => void;
-  /** Phase 6 slot: extra markers (e.g. med dose dots) per date. */
-  renderExtras?: (date: string) => ReactNode;
+  /** Hide the weekday header (year view). */
+  compact?: boolean;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -22,15 +21,16 @@ export default function MonthGrid({
   today,
   selected,
   onSelect,
-  renderExtras,
+  compact = false,
 }: Props) {
   return (
-    <div className="month-grid" role="grid" aria-label="Calendar">
-      {WEEKDAYS.map((d) => (
-        <div key={d} className="weekday" role="columnheader">
-          {d}
-        </div>
-      ))}
+    <div className={`month-grid${compact ? ' mini' : ''}`} role="grid" aria-label="Calendar">
+      {!compact &&
+        WEEKDAYS.map((d) => (
+          <div key={d} className="weekday" role="columnheader">
+            {d}
+          </div>
+        ))}
       {dates.map((date) => {
         const m = marksFor(date);
         const classes = [
@@ -41,6 +41,7 @@ export default function MonthGrid({
           m.period ? 'mark-period' : '',
           m.predictedPeriod ? 'mark-pred-period' : '',
           m.fertile ? 'mark-fertile' : '',
+          m.ovulation ? 'mark-ov' : '',
         ]
           .filter(Boolean)
           .join(' ');
@@ -51,17 +52,21 @@ export default function MonthGrid({
             role="gridcell"
             className={classes}
             onClick={() => onSelect(date)}
-            aria-label={date}
+            aria-label={`${date}${date === today ? ' (today)' : ''}`}
             aria-pressed={date === selected}
           >
+            {!compact && m.cycleDay !== null && (
+              <span className="cday" aria-hidden>
+                {m.cycleDay}
+              </span>
+            )}
             <span className="day-num">{Number(date.slice(8, 10))}</span>
-            <span className="day-icons" aria-hidden>
-              {m.period && <span className="ic" title="Period">💧</span>}
-              {m.ovulation && <span className="ic ic-ov" title="Ovulation">✦</span>}
-              {m.note && <span className="ic" title="Note">✎</span>}
-              {m.activity && <span className="ic" title="Activity">♥</span>}
-              {renderExtras?.(date)}
-            </span>
+            {!compact && (
+              <span className="day-icons" aria-hidden>
+                {m.hasData && <span className="ic ic-data">●</span>}
+                {m.sex && <span className="ic ic-sex">♥</span>}
+              </span>
+            )}
           </button>
         );
       })}

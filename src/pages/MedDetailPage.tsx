@@ -6,11 +6,13 @@ import {
   cycleStartForPackDay,
   daysOfSupply,
   isOnDay,
+  isPaused,
   nextRestart,
   runOutDate,
   supplyFrom,
   type Medication,
 } from '@shared/medSchedule.ts';
+import { formatDate, formatTime } from '../lib/format';
 import DoseEditor from '../components/DoseEditor';
 import MedForm from '../components/MedForm';
 import { Button, Card, Field } from '../components/ui';
@@ -42,11 +44,12 @@ function ScheduleStrip({ med, today }: { med: Medication; today: string }) {
                 const outOfSchedule =
                   d < med.start_date || (med.end_date !== null && d > med.end_date);
                 const on = isOnDay(med, d);
+                const paused = isPaused(med, d);
                 return (
                   <span
                     key={d}
-                    className={`mini-day ${on ? 'mini-on' : 'mini-break'} ${outOfSchedule ? 'mini-none' : ''} ${d === restart ? 'mini-restart' : ''} ${d === today ? 'mini-today' : ''}`}
-                    title={`${d}${on ? '' : ' (break)'}`}
+                    className={`mini-day ${paused ? 'mini-paused' : on ? 'mini-on' : 'mini-break'} ${outOfSchedule ? 'mini-none' : ''} ${d === restart ? 'mini-restart' : ''} ${d === today ? 'mini-today' : ''}`}
+                    title={`${d}${paused ? ' (paused)' : on ? '' : ' (break)'}`}
                   >
                     {outOfSchedule ? '' : on ? Number(d.slice(8, 10)) : '–'}
                   </span>
@@ -166,7 +169,7 @@ export default function MedDetailPage() {
         </p>
         <p>
           {statusSummary(med, today)}
-          {restart && ` · Next restart: ${restart}`}
+          {restart && ` · Next restart: ${formatDate(restart)}`}
         </p>
         {med.instructions && <p className="hint">{med.instructions}</p>}
         {med.notes && <p className="hint">{med.notes}</p>}
@@ -186,7 +189,9 @@ export default function MedDetailPage() {
 
       <Card title="Schedule (next months)">
         <ScheduleStrip med={med} today={today} />
-        <p className="hint">hatched – = break day{restart ? ', outlined = restart' : ''}.</p>
+        <p className="hint">
+          hatched – = break day{restart ? ', outlined = restart' : ''}, lavender = paused.
+        </p>
       </Card>
 
       <Card title="Correct cycle">
@@ -209,7 +214,8 @@ export default function MedDetailPage() {
           </Button>
         </div>
         <p className="hint">
-          New next restart: {previewRestart(newCycleStart) ?? 'none (continuous/ended)'}
+          New next restart:{' '}
+          {previewRestart(newCycleStart) ? formatDate(previewRestart(newCycleStart)!) : 'none (continuous/ended)'}
         </p>
         <div className="row">
           <Field label="Today is day N of the pack" htmlFor="cc-n">
@@ -238,7 +244,9 @@ export default function MedDetailPage() {
         </div>
         <p className="hint">
           New next restart:{' '}
-          {previewRestart(cycleStartForPackDay(today, dayN)) ?? 'none (continuous/ended)'}
+          {previewRestart(cycleStartForPackDay(today, dayN))
+            ? formatDate(previewRestart(cycleStartForPackDay(today, dayN))!)
+            : 'none (continuous/ended)'}
         </p>
       </Card>
 
@@ -257,7 +265,7 @@ export default function MedDetailPage() {
               {[...grid].reverse().map((d) => (
                 <tr key={d.date} className={d.on ? '' : 'break-row'}>
                   <th scope="row">
-                    {d.date.slice(5)}
+                    {formatDate(d.date)}
                     {!d.on && <span className="hint"> (break)</span>}
                   </th>
                   {d.slots.map((s) => (
@@ -269,7 +277,12 @@ export default function MedDetailPage() {
                           onClick={() =>
                             setDoseEdit({ date: d.date, slot: s.scheduled_time })
                           }
-                          aria-label={`${d.date} ${s.scheduled_time} ${s.status ?? 'pending'}`}
+                          aria-label={`${formatDate(d.date)} ${s.scheduled_time} ${s.status ?? 'pending'}`}
+                          title={
+                            s.status === 'taken' && cellFor(d.date, s.scheduled_time)?.taken_at
+                              ? `Taken ${formatTime(cellFor(d.date, s.scheduled_time)!.taken_at!)}`
+                              : undefined
+                          }
                         >
                           {s.status ? STATUS_ICON[s.status] : '?'}
                         </button>
@@ -309,7 +322,7 @@ export default function MedDetailPage() {
         <p>
           <b>{med.stock_qty}</b> left
           {runOut
-            ? ` · runs out ~${runOut} (${supply} days of supply)`
+            ? ` · runs out ~${formatDate(runOut)} (${supply} days of supply)`
             : med.stock_qty <= 0
               ? ' · out of stock'
               : ''}

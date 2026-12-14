@@ -126,10 +126,13 @@ export function Modal({
   title,
   onClose,
   children,
+  titleHidden = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Keep the accessible name but hide the modal-head h2 (content has its own header). */
+  titleHidden?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -159,7 +162,9 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} className={titleHidden ? 'sr-only' : ''}>
+            {title}
+          </h2>
           <Button variant="ghost" onClick={onClose} aria-label="Close">
             ✕
           </Button>

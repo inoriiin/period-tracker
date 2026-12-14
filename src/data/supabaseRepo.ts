@@ -3,8 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { Repo } from './repo';
 import type {
-  ActivityLog,
   AppData,
+  DayLog,
   DayNote,
   MedLog,
   MedPurchase,
@@ -29,8 +29,8 @@ function normalizeMed(row: Record<string, unknown>): Medication {
   };
 }
 
-function normalizeActivity(row: Record<string, unknown>): ActivityLog {
-  return { ...(row as unknown as ActivityLog), time: normTime(row.time as string | null) };
+function normalizeDayLog(row: Record<string, unknown>): DayLog {
+  return { ...(row as unknown as DayLog), weight_kg: numOrNull(row.weight_kg) };
 }
 
 function normalizeMedLog(row: Record<string, unknown>): MedLog {
@@ -56,32 +56,24 @@ export function createSupabaseRepo(client: SupabaseClient = supabase()): Repo {
 
   return {
     async loadAll(): Promise<AppData> {
-      const [settings, periodDays, activities, notes, meds, medLogs, purchases] =
+      const [settings, periodDays, notes, dayLogs, meds, medLogs, purchases] =
         await Promise.all([
           client.from('settings').select('*').eq('id', 1).maybeSingle(),
           client.from('period_days').select('*').order('date'),
-          client.from('activity_logs').select('*').order('date'),
           client.from('day_notes').select('*').order('date'),
+          client.from('day_logs').select('*').order('date'),
           client.from('medications').select('*').order('created_at'),
           client.from('med_logs').select('*').order('date'),
           client.from('med_purchases').select('*').order('purchased_date'),
         ]);
-      for (const r of [
-        settings,
-        periodDays,
-        activities,
-        notes,
-        meds,
-        medLogs,
-        purchases,
-      ]) {
+      for (const r of [settings, periodDays, notes, dayLogs, meds, medLogs, purchases]) {
         fail(r.error);
       }
       return {
         settings: (settings.data as Settings) ?? null,
         periodDays: (periodDays.data ?? []) as PeriodDay[],
-        activities: (activities.data ?? []).map(normalizeActivity),
         notes: (notes.data ?? []) as DayNote[],
+        dayLogs: (dayLogs.data ?? []).map(normalizeDayLog),
         meds: (meds.data ?? []).map(normalizeMed),
         medLogs: (medLogs.data ?? []).map(normalizeMedLog),
         purchases: (purchases.data ?? []).map(normalizePurchase),
@@ -117,19 +109,15 @@ export function createSupabaseRepo(client: SupabaseClient = supabase()): Repo {
       fail(await client.from('day_notes').delete().eq('date', date).then((r) => r.error));
     },
 
-    async saveActivity(row) {
-      const { id, ...rest } = row;
-      const payload = { ...rest, time: rest.time ? `${rest.time}:00` : null };
-      const query = id
-        ? client.from('activity_logs').update(payload).eq('id', id).select().single()
-        : client.from('activity_logs').insert(payload).select().single();
-      const { data, error } = await query;
+    async upsertDayLog(row) {
+      const { error } = await client
+        .from('day_logs')
+        .upsert({ ...row, updated_at: new Date().toISOString() });
       fail(error);
-      return normalizeActivity(data);
     },
 
-    async deleteActivity(id) {
-      fail(await client.from('activity_logs').delete().eq('id', id).then((r) => r.error));
+    async deleteDayLog(date) {
+      fail(await client.from('day_logs').delete().eq('date', date).then((r) => r.error));
     },
 
     async saveMedication(med) {

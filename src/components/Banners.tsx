@@ -41,6 +41,7 @@ export function useBanners(): Banner[] {
   }
 
   if (
+    !data.settings?.hide_ovulation &&
     toggles?.fertile_start !== false &&
     (prediction.fertileStart === today || prediction.fertileStart === addDays(today, 1))
   ) {
